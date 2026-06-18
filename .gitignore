@@ -1,0 +1,77 @@
+
+# macOS / editors
+
+.DS_Store
+
+.vscode/
+
+.idea/
+
+# Python
+
+__pycache__/
+
+*.py[cod]
+
+.pytest_cache/
+
+.mypy_cache/
+
+.venv/
+
+venv/
+
+env/
+
+# Secrets
+
+.env
+
+.env.*
+
+# Training datasets
+
+parking_space_occupancy_cnrpark/car-parking-detection/CAR_TEST/
+
+dataset/
+
+datasets/
+
+# Videos
+
+*.mp4
+
+*.avi
+
+*.mov
+
+*.mkv
+
+# Model weights and exports
+
+*.pt
+
+*.pth
+
+*.onnx
+
+*.engine
+
+*.tflite
+
+*.torchscript
+
+# YOLO / training outputs
+
+*.cache
+
+runs/
+
+models/
+
+logs/
+
+# Generated local data
+
+data/
+

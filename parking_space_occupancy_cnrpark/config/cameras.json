@@ -1,0 +1,11 @@
+{
+  "cameras": [
+    {
+      "id": "cam1",
+      "name": "North Lot",
+      "source": "car-parking-detection/parking_crop.mp4",
+      "spaces": "config/parking_spaces.json",
+      "loop": true
+    }
+  ]
+}

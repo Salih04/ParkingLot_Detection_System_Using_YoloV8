@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Space Editor — Parking Monitor</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#21262d;--border:#30363d;
+  --text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;
+  --empty:#3fb950;--occupied:#f85149;--pending:#d29922;
+}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;display:flex;flex-direction:column}
+
+/* ── Header ── */
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:9px 16px;display:flex;align-items:center;gap:10px;flex-shrink:0}
+.logo{font-size:15px;font-weight:700;color:var(--text)}.logo span{color:var(--accent)}
+.header-right{margin-left:auto;display:flex;gap:8px}
+.btn{padding:6px 13px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:600;transition:all .15s}
+.btn-primary{background:#238636;color:#fff}.btn-primary:hover{background:#2ea043}
+.btn-secondary{background:var(--surface2);color:var(--text);border:1px solid var(--border)}.btn-secondary:hover{background:var(--border)}
+.btn-danger{background:var(--surface2);color:var(--occupied);border:1px solid var(--border)}.btn-danger:hover{background:var(--occupied);color:#fff}
+.btn-sm{padding:4px 9px;font-size:11px}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+
+/* ── Main layout ── */
+.main{display:flex;flex:1;overflow:hidden}
+
+/* ── Sidebar ── */
+.sidebar{width:260px;min-width:260px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.sb-section{padding:10px 12px;border-bottom:1px solid var(--border)}
+.sb-title{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;margin-bottom:6px}
+
+/* Hint box */
+.hint{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:11px;color:var(--muted);line-height:1.6}
+.hint kbd{background:var(--surface2);border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:10px;font-family:monospace;color:var(--text)}
+
+/* Drawing status */
+#draw-status{font-size:11px;padding:8px 12px;border-bottom:1px solid var(--border);min-height:32px;color:var(--pending);display:flex;align-items:center;gap:6px}
+#draw-status .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+#draw-status.idle{color:var(--muted)}
+
+/* Space list */
+.space-list{flex:1;overflow-y:auto;padding:8px}
+.space-list::-webkit-scrollbar{width:4px}.space-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.sp-item{background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:7px 9px;margin-bottom:5px;display:flex;align-items:center;gap:7px;cursor:pointer;transition:border-color .15s}
+.sp-item:hover{border-color:var(--accent)}
+.sp-item.selected{border-color:var(--accent);background:rgba(88,166,255,.06)}
+.sp-color{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.sp-info{flex:1;min-width:0}
+.sp-id{font-size:12px;font-weight:700;color:var(--text)}
+.sp-pts{font-size:10px;color:var(--muted)}
+.sp-del{width:20px;height:20px;border:none;background:transparent;color:var(--muted);cursor:pointer;border-radius:4px;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.sp-del:hover{color:var(--occupied);background:rgba(248,81,73,.12)}
+
+/* Status bar */
+#status-bar{padding:6px 12px;background:var(--bg);border-top:1px solid var(--border);font-size:11px;color:var(--muted);flex-shrink:0}
+#status-bar.ok{color:var(--empty)}#status-bar.warn{color:var(--pending)}#status-bar.err{color:var(--occupied)}
+
+/* ── Canvas area ── */
+.canvas-area{flex:1;display:flex;align-items:center;justify-content:center;background:#000;position:relative;overflow:hidden}
+#feed{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none}
+#editor-canvas{position:absolute;cursor:crosshair;touch-action:none}
+#editor-canvas.dragging{cursor:grabbing}
+#editor-canvas.hover-vertex{cursor:grab}
+
+/* Loading overlay */
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;background:rgba(13,17,23,.8)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🅿️ Space <span>Editor</span></div>
+  <div style="font-size:11px;color:var(--muted)">Draw parking polygons directly on the live feed</div>
+  <div class="header-right">
+    <button class="btn btn-danger btn-sm" onclick="cancelCurrent()">✗ Cancel</button>
+    <button class="btn btn-secondary btn-sm" onclick="clearAll()">🗑 Clear All</button>
+    <button class="btn btn-primary btn-sm" onclick="saveAll()">💾 Save Spaces</button>
+    <a href="/" class="btn btn-secondary btn-sm">← Dashboard</a>
+  </div>
+</header>
+
+<div class="main">
+  <div class="sidebar">
+
+    <div class="sb-section">
+      <div class="sb-title">Controls</div>
+      <div class="hint">
+        <b>Click</b> — add point<br>
+        <b>Double-click / <kbd>Enter</kbd></b> — close polygon<br>
+        <b>Right-click / <kbd>Esc</kbd></b> — cancel<br>
+        <b><kbd>Backspace</kbd></b> — remove last point<br>
+        <b>Drag vertex</b> — move point<br>
+        <b><kbd>Del</kbd></b> — delete selected space<br>
+        Click space in list to select / rename
+      </div>
+    </div>
+
+    <div id="draw-status" class="idle">
+      <span class="dot"></span>
+      <span id="draw-text">Click on the feed to start drawing</span>
+    </div>
+
+    <div class="space-list" id="space-list"></div>
+
+    <div id="status-bar">Ready — load spaces from server...</div>
+  </div>
+
+  <div class="canvas-area" id="canvas-area">
+    <div id="loading">Loading camera feed…</div>
+    <img id="feed" src="/stream" alt="Camera feed" crossorigin draggable="false">
+    <canvas id="editor-canvas"></canvas>
+  </div>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let spaces = [];         // [{id, polygon: [[x,y],...], reserved?}]
+let currentPts = [];     // in-progress polygon (actual-image coords)
+let selectedId = null;
+let dragging = null;     // {si: spaceIdx, pi: pointIdx}
+let hoverVertex = null;  // {si, pi} for cursor hint
+let scale = {x: 1, y: 1, ox: 0, oy: 0};  // canvas→actual image mapping
+
+const feed = document.getElementById('feed');
+const canvas = document.getElementById('editor-canvas');
+const ctx = canvas.getContext('2d');
+const canvasArea = document.getElementById('canvas-area');
+const drawStatus = document.getElementById('draw-status');
+const drawText = document.getElementById('draw-text');
+const spaceListEl = document.getElementById('space-list');
+
+const PALETTE = [
+  '#58a6ff','#3fb950','#d29922','#f0883e','#bc8cff',
+  '#39d353','#ff7b72','#ffa657','#56d364','#79c0ff',
+];
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+feed.addEventListener('load', () => {
+  document.getElementById('loading').style.display = 'none';
+  resizeCanvas();
+});
+feed.addEventListener('error', () => {
+  document.getElementById('loading').textContent = 'Feed unavailable — editing last frame';
+});
+window.addEventListener('resize', resizeCanvas);
+
+// Load existing spaces from server
+fetch('/api/spaces')
+  .then(r => r.json())
+  .then(data => {
+    spaces = data.spaces || [];
+    renderList();
+    draw();
+    setStatus(`Loaded ${spaces.length} space(s)`, 'ok');
+  })
+  .catch(() => setStatus('Could not load spaces — starting fresh', 'warn'));
+
+// Keep canvas aligned with MJPEG stream (size can vary frame to frame)
+setInterval(resizeCanvas, 1500);
+
+// ─── Canvas sizing & coordinate mapping ──────────────────────────────────────
+function resizeCanvas() {
+  const areaRect = canvasArea.getBoundingClientRect();
+  const imgRect = feed.getBoundingClientRect();
+
+  // Position canvas exactly over the displayed image
+  canvas.style.left = (imgRect.left - areaRect.left) + 'px';
+  canvas.style.top  = (imgRect.top  - areaRect.top)  + 'px';
+  canvas.style.width  = imgRect.width  + 'px';
+  canvas.style.height = imgRect.height + 'px';
+
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width  = Math.round(imgRect.width  * dpr);
+  canvas.height = Math.round(imgRect.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Scale: CSS pixels on canvas → actual image pixels
+  if (feed.naturalWidth > 0) {
+    scale.x = feed.naturalWidth  / imgRect.width;
+    scale.y = feed.naturalHeight / imgRect.height;
+  }
+  draw();
+}
+
+function canvasPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { cx: e.clientX - r.left, cy: e.clientY - r.top };
+}
+
+function toActual(cx, cy)  { return [Math.round(cx * scale.x), Math.round(cy * scale.y)]; }
+function toCanvas(ax, ay)  { return [ax / scale.x, ay / scale.y]; }
+
+function nearVertex(cx, cy, threshold = 9) {
+  for (let si = 0; si < spaces.length; si++) {
+    for (let pi = 0; pi < spaces[si].polygon.length; pi++) {
+      const [vx, vy] = toCanvas(...spaces[si].polygon[pi]);
+      if (Math.hypot(cx - vx, cy - vy) < threshold) return { si, pi };
+    }
+  }
+  return null;
+}
+
+// ─── Drawing ──────────────────────────────────────────────────────────────────
+function draw() {
+  const W = canvas.width  / (window.devicePixelRatio || 1);
+  const H = canvas.height / (window.devicePixelRatio || 1);
+  ctx.clearRect(0, 0, W, H);
+
+  // Saved spaces
+  spaces.forEach((sp, si) => {
+    const color = PALETTE[si % PALETTE.length];
+    const pts = sp.polygon.map(([ax, ay]) => toCanvas(ax, ay));
+    if (pts.length < 2) return;
+
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+    ctx.closePath();
+
+    const isSelected = sp.id === selectedId;
+    ctx.fillStyle = color + (isSelected ? '44' : '28');
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isSelected ? 2.5 : 1.5;
+    ctx.stroke();
+
+    // Vertices
+    pts.forEach(([x, y], pi) => {
+      const isHover = hoverVertex && hoverVertex.si === si && hoverVertex.pi === pi;
+      ctx.beginPath();
+      ctx.arc(x, y, isSelected ? 5 : (isHover ? 6 : 3), 0, Math.PI * 2);
+      ctx.fillStyle = isHover ? '#fff' : color;
+      ctx.fill();
+      if (isSelected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke(); }
+    });
+
+    // ID label
+    const cx = pts.reduce((s, [x]) => s + x, 0) / pts.length;
+    const cy = pts.reduce((s, [, y]) => s + y, 0) / pts.length;
+    ctx.font = 'bold 12px system-ui';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,.7)';
+    ctx.strokeText(sp.id, cx - 10, cy + 4);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(sp.id, cx - 10, cy + 4);
+  });
+
+  // In-progress polygon
+  if (currentPts.length > 0) {
+    const pts = currentPts.map(([ax, ay]) => toCanvas(ax, ay));
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+    ctx.strokeStyle = '#d29922';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    pts.forEach(([x, y], i) => {
+      ctx.beginPath();
+      ctx.arc(x, y, i === 0 ? 6 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = i === 0 ? '#d29922' : '#fff';
+      ctx.fill();
+      ctx.strokeStyle = '#d29922'; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+
+    // Close indicator near first point
+    if (currentPts.length >= 3) {
+      const [fx, fy] = toCanvas(...currentPts[0]);
+      ctx.strokeStyle = 'rgba(210,153,34,.5)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      const [lx, ly] = pts[pts.length - 1];
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(fx, fy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+// ─── Mouse events ─────────────────────────────────────────────────────────────
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const { cx, cy } = canvasPos(e);
+
+  // Check for vertex drag
+  const hit = nearVertex(cx, cy);
+  if (hit && currentPts.length === 0) {
+    dragging = hit;
+    canvas.classList.add('dragging');
+    // Also select this space
+    selectedId = spaces[hit.si].id;
+    renderList(); draw();
+    return;
+  }
+
+  // Add point to current polygon
+  currentPts.push(toActual(cx, cy));
+  updateDrawStatus();
+  draw();
+});
+
+canvas.addEventListener('mousemove', e => {
+  const { cx, cy } = canvasPos(e);
+
+  if (dragging) {
+    spaces[dragging.si].polygon[dragging.pi] = toActual(cx, cy);
+    draw();
+    return;
+  }
+
+  // Hover hint
+  const hit = nearVertex(cx, cy);
+  if (hit !== hoverVertex) {
+    hoverVertex = hit;
+    canvas.classList.toggle('hover-vertex', !!hit);
+    draw();
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  dragging = null;
+  canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('dblclick', e => {
+  e.preventDefault();
+  closePoly();
+});
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  cancelCurrent();
+});
+
+canvas.addEventListener('click', e => {
+  // Single click: if clicking INSIDE a saved polygon, select it
+  if (currentPts.length === 0 && !dragging) {
+    const { cx, cy } = canvasPos(e);
+    const hit = hitTestPolygon(cx, cy);
+    if (hit !== null) {
+      selectedId = selectedId === spaces[hit].id ? null : spaces[hit].id;
+      renderList(); draw();
+    } else {
+      // Clicking empty area with no in-progress polygon: deselect
+      // (but DON'T deselect — first click already started drawing above in mousedown)
+    }
+  }
+});
+
+function hitTestPolygon(cx, cy) {
+  // Find topmost space containing point (canvas coords)
+  for (let si = spaces.length - 1; si >= 0; si--) {
+    const pts = spaces[si].polygon.map(([ax, ay]) => toCanvas(ax, ay));
+    if (pointInPolygon(cx, cy, pts)) return si;
+  }
+  return null;
+}
+
+function pointInPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi)
+      inside = !inside;
+  }
+  return inside;
+}
+
+// ─── Keyboard ─────────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'Enter')     { closePoly(); return; }
+  if (e.key === 'Escape')    { cancelCurrent(); return; }
+  if (e.key === 'Backspace') {
+    if (currentPts.length > 0) { currentPts.pop(); updateDrawStatus(); draw(); }
+    e.preventDefault();
+    return;
+  }
+  if (e.key === 'Delete' && selectedId) { deleteSelected(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+    if (currentPts.length > 0) { currentPts.pop(); updateDrawStatus(); draw(); }
+    e.preventDefault();
+  }
+});
+
+// ─── Polygon operations ───────────────────────────────────────────────────────
+function closePoly() {
+  if (currentPts.length < 3) {
+    setStatus('Need ≥3 points to close a polygon', 'warn'); return;
+  }
+  const id = nextId();
+  spaces.push({ id, polygon: [...currentPts] });
+  currentPts = [];
+  selectedId = id;
+  updateDrawStatus();
+  renderList(); draw();
+  setStatus(`Added space ${id}`, 'ok');
+}
+
+function cancelCurrent() {
+  currentPts = [];
+  updateDrawStatus(); draw();
+}
+
+function deleteSelected() {
+  spaces = spaces.filter(s => s.id !== selectedId);
+  selectedId = null;
+  renderList(); draw();
+}
+
+function clearAll() {
+  if (spaces.length === 0 && currentPts.length === 0) return;
+  if (!confirm('Delete ALL spaces and the current drawing?')) return;
+  spaces = []; currentPts = []; selectedId = null;
+  renderList(); draw();
+  setStatus('Cleared all spaces', 'warn');
+}
+
+function nextId() {
+  const existing = new Set(spaces.map(s => s.id));
+  for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    for (let n = 1; n <= 99; n++) {
+      const id = `${letter}${String(n).padStart(2, '0')}`;
+      if (!existing.has(id)) return id;
+    }
+  }
+  return `X${Date.now()}`;
+}
+
+// ─── Sidebar list ─────────────────────────────────────────────────────────────
+function renderList() {
+  spaceListEl.innerHTML = '';
+  if (spaces.length === 0) {
+    spaceListEl.innerHTML = '<div style="color:var(--muted);font-size:11px;padding:8px 4px">No spaces yet. Click on the video to start drawing.</div>';
+    return;
+  }
+  spaces.forEach((sp, si) => {
+    const color = PALETTE[si % PALETTE.length];
+    const div = document.createElement('div');
+    div.className = 'sp-item' + (sp.id === selectedId ? ' selected' : '');
+    div.innerHTML = `
+      <span class="sp-color" style="background:${color}"></span>
+      <div class="sp-info">
+        <div class="sp-id" id="sp-label-${sp.id}" title="Click to rename">${sp.id}</div>
+        <div class="sp-pts">${sp.polygon.length} vertices${sp.reserved ? ' · Reserved' : ''}</div>
+      </div>
+      <button class="sp-del" title="Delete space" data-id="${sp.id}">✕</button>
+    `;
+    div.addEventListener('click', ev => {
+      if (ev.target.classList.contains('sp-del')) {
+        spaces = spaces.filter(s => s.id !== ev.target.dataset.id);
+        if (selectedId === ev.target.dataset.id) selectedId = null;
+        renderList(); draw(); return;
+      }
+      selectedId = sp.id === selectedId ? null : sp.id;
+      renderList(); draw();
+    });
+    // Double-click on ID to rename
+    div.querySelector('.sp-id').addEventListener('dblclick', ev => {
+      ev.stopPropagation();
+      renameSpace(sp.id);
+    });
+    spaceListEl.appendChild(div);
+  });
+}
+
+function renameSpace(oldId) {
+  const newId = prompt(`Rename space "${oldId}" to:`, oldId);
+  if (!newId || newId === oldId) return;
+  if (spaces.find(s => s.id === newId)) { alert(`ID "${newId}" already in use.`); return; }
+  spaces = spaces.map(s => s.id === oldId ? { ...s, id: newId } : s);
+  if (selectedId === oldId) selectedId = newId;
+  renderList(); draw();
+}
+
+// ─── Draw status bar ──────────────────────────────────────────────────────────
+function updateDrawStatus() {
+  if (currentPts.length === 0) {
+    drawStatus.className = 'idle';
+    drawText.textContent = 'Click on the feed to start drawing';
+  } else {
+    drawStatus.className = '';
+    drawText.textContent = `${currentPts.length} point${currentPts.length !== 1 ? 's' : ''} — double-click or Enter to close`;
+  }
+}
+
+// ─── Save ─────────────────────────────────────────────────────────────────────
+async function saveAll() {
+  if (spaces.length === 0) { setStatus('No spaces to save', 'warn'); return; }
+  if (currentPts.length > 0) {
+    if (!confirm(`You have an unfinished polygon (${currentPts.length} points). Discard it and save the ${spaces.length} completed space(s)?`)) return;
+    currentPts = []; updateDrawStatus(); draw();
+  }
+  setStatus('Saving…');
+  try {
+    const res = await fetch('/api/spaces', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ spaces }),
+    });
+    if (!res.ok) { const e = await res.json(); throw new Error(e.error || res.statusText); }
+    const d = await res.json();
+    setStatus(`✓ Saved ${d.count} space(s) to parking_spaces.json`, 'ok');
+  } catch (err) {
+    setStatus('Save failed: ' + err.message, 'err');
+  }
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function setStatus(msg, cls = '') {
+  const el = document.getElementById('status-bar');
+  el.textContent = msg;
+  el.className = cls;
+}
+</script>
+</body>
+</html>

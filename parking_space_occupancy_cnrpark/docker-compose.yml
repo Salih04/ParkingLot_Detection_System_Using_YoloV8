@@ -1,0 +1,42 @@
+version: "3.9"
+
+services:
+  parking-monitor:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      # Persist analytics DB, event logs, keyframes, and space configs
+      - ./logs:/app/logs
+      - ./runs:/app/runs
+      - ./config:/app/config
+      # Mount your video file or trained model
+      - ./models:/app/models
+      - ./car-parking-detection:/app/car-parking-detection
+    environment:
+      - PYTHONUNBUFFERED=1
+    # Override CMD for video file with looping:
+    command: >
+      python main.py
+        --source car-parking-detection/parking_crop.mp4
+        --model models/best.pt
+        --web --db --no-show --loop
+        --spaces config/parking_spaces.json
+    restart: unless-stopped
+
+  # Optional: multi-camera mode
+  # parking-monitor-multi:
+  #   build: .
+  #   ports:
+  #     - "8080:8080"
+  #   volumes:
+  #     - ./logs:/app/logs
+  #     - ./runs:/app/runs
+  #     - ./config:/app/config
+  #     - ./models:/app/models
+  #   command: >
+  #     python main.py
+  #       --cameras config/cameras.json
+  #       --model models/best.pt
+  #       --web --db --no-show
+  #   restart: unless-stopped

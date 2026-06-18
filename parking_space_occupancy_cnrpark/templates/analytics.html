@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Parking Analytics</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#21262d;--border:#30363d;
+  --text:#e6edf3;--muted:#8b949e;
+  --empty:#3fb950;--occupied:#f85149;--unknown:#6e7681;--accent:#58a6ff;--accent2:#bc8cff;
+}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px}
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 20px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:100}
+.logo{font-size:17px;font-weight:700;color:var(--text)}.logo span{color:var(--accent)}
+.back{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:3px 12px;font-size:12px;color:var(--muted);text-decoration:none;transition:color .2s}.back:hover{color:var(--text)}
+.header-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.export-btn{background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:4px 12px;font-size:12px;cursor:pointer;text-decoration:none;transition:border-color .2s}.export-btn:hover{border-color:var(--accent);color:var(--accent)}
+
+.page{max-width:1300px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.card-head{padding:9px 16px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;display:flex;align-items:center;justify-content:space-between}
+.card-body{padding:14px}
+
+/* Summary cards */
+.summary-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.sum-card{background:var(--surface2);border-radius:8px;padding:14px 12px}
+.sum-n{font-size:26px;font-weight:800;letter-spacing:-1px;line-height:1}
+.sum-l{font-size:11px;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.5px}
+
+/* Charts row */
+.charts-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.chart-wrap{height:220px;position:relative}
+
+/* Hourly heatmap */
+.heatmap{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;padding:4px 0}
+.hm-cell{height:32px;border-radius:3px;position:relative;cursor:default;transition:filter .15s}
+.hm-cell:hover{filter:brightness(1.3)}
+.hm-label{font-size:9px;color:var(--muted);text-align:center;margin-top:2px}
+.hm-row{display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
+
+/* Utilization table */
+.util-table{width:100%;border-collapse:collapse;font-size:12px}
+.util-table th{color:var(--muted);font-weight:500;text-align:left;padding:5px 10px;border-bottom:1px solid var(--border)}
+.util-table td{padding:6px 10px;border-bottom:1px solid var(--surface2)}
+.util-table tr:last-child td{border-bottom:none}
+.util-bar-wrap{background:var(--surface2);border-radius:4px;height:12px;overflow:hidden;width:120px}
+.util-bar{height:100%;border-radius:4px;transition:width .5s}
+
+/* Events table */
+.ev-wrap{max-height:320px;overflow-y:auto}
+.ev-wrap::-webkit-scrollbar{width:4px}.ev-wrap::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.ev-table{width:100%;border-collapse:collapse;font-size:12px}
+.ev-table th{color:var(--muted);font-weight:500;text-align:left;padding:5px 10px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface)}
+.ev-table td{padding:5px 10px;border-bottom:1px solid var(--surface2)}
+.b{display:inline-block;padding:1px 6px;border-radius:10px;font-size:10px;font-weight:600}
+.b-occ{background:rgba(248,81,73,.2);color:#f85149}.b-emp{background:rgba(63,185,80,.15);color:#3fb950}.b-unk{background:rgba(110,118,129,.2);color:#8b949e}
+.status-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px}
+
+/* Loading */
+.loading{color:var(--muted);padding:20px;text-align:center;font-size:12px}
+
+@media(max-width:720px){.charts-row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+  <a href="/" class="back">← Live</a>
+  <div class="logo">Parking<span>Analytics</span></div>
+  <div class="header-right">
+    <a href="/api/export/csv?hours=168" class="export-btn" download>↓ CSV (7d)</a>
+    <a href="/api/export/json?hours=168" class="export-btn" download>↓ JSON (7d)</a>
+  </div>
+</header>
+
+<div class="page">
+
+  <!-- Summary -->
+  <div class="card">
+    <div class="card-head">Summary — Last 24 hours</div>
+    <div class="card-body">
+      <div class="summary-row" id="summary-row">
+        <div class="loading">Loading…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="charts-row">
+    <div class="card">
+      <div class="card-head">Utilization Rate per Space <span style="color:var(--muted);font-weight:400">24 h</span></div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="util-chart"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">Occupancy Over Time <span style="color:var(--muted);font-weight:400">last 60 min</span></div>
+      <div class="card-body">
+        <div class="chart-wrap"><canvas id="time-chart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hourly heatmap -->
+  <div class="card">
+    <div class="card-head">Hourly Occupancy Pattern <span style="color:var(--muted);font-weight:400">7-day average</span></div>
+    <div class="card-body">
+      <div id="heatmap-wrap"><div class="loading">Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- Utilization table -->
+  <div class="card">
+    <div class="card-head">Per-Space Utilization</div>
+    <div class="card-body" style="padding:0">
+      <div id="util-table-wrap"><div class="loading">Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- Event log -->
+  <div class="card">
+    <div class="card-head">
+      Event Log
+      <span id="ev-count" style="color:var(--muted);font-weight:400"></span>
+    </div>
+    <div class="ev-wrap">
+      <table class="ev-table">
+        <thead><tr><th>Time</th><th>Space</th><th>From</th><th>To</th><th>Duration</th><th>Conf</th></tr></thead>
+        <tbody id="ev-body"><tr><td colspan="6" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const CHART_DEFAULTS = {
+  scales: {
+    x: { ticks: { color: '#8b949e', font: { size: 10 } }, grid: { color: '#21262d' } },
+    y: { ticks: { color: '#8b949e', font: { size: 10 } }, grid: { color: '#21262d' } },
+  },
+  plugins: {
+    legend: { display: false },
+    tooltip: { backgroundColor: '#161b22', borderColor: '#30363d', borderWidth: 1, titleColor: '#8b949e', bodyColor: '#e6edf3' },
+  },
+  animation: { duration: 500 },
+  responsive: true,
+  maintainAspectRatio: false,
+};
+
+function bClass(s) {
+  if (!s) return 'b-unk';
+  const l = s.toLowerCase();
+  return l === 'occupied' ? 'b-occ' : l === 'empty' ? 'b-emp' : 'b-unk';
+}
+
+function utilColor(pct) {
+  if (pct >= 80) return '#f85149';
+  if (pct >= 50) return '#d29922';
+  return '#3fb950';
+}
+
+// ── Load analytics data ───────────────────────────────────────────────
+async function loadAll() {
+  const [analytics, hourly, events] = await Promise.all([
+    fetch('/api/analytics').then(r => r.json()).catch(() => ({})),
+    fetch('/api/analytics/hourly?days=7').then(r => r.json()).catch(() => ({ hourly: [] })),
+    fetch('/api/events?limit=200').then(r => r.json()).catch(() => ({ events: [] })),
+  ]);
+
+  renderSummary(analytics);
+  renderUtilChart(analytics.utilization_24h || {});
+  renderTimeChart(analytics.occupancy_chart || []);
+  renderHeatmap(hourly.hourly || []);
+  renderUtilTable(analytics.utilization_24h || {}, analytics.avg_duration_24h || {}, analytics.event_count || {});
+  renderEvents(events.events || []);
+}
+
+// ── Summary cards ─────────────────────────────────────────────────────
+function renderSummary(data) {
+  const utils = data.utilization_24h || {};
+  const avg_dur = data.avg_duration_24h || {};
+  const events = data.recent_events || [];
+
+  const utilVals = Object.values(utils);
+  const avgUtil = utilVals.length ? (utilVals.reduce((a,b)=>a+b,0) / utilVals.length).toFixed(1) : '—';
+  const topSpace = Object.entries(utils).sort((a,b)=>b[1]-a[1])[0];
+  const botSpace = Object.entries(utils).sort((a,b)=>a[1]-b[1])[0];
+
+  const cards = [
+    { n: events.length, l: 'Events (24h)', color: 'var(--accent)' },
+    { n: utilVals.length ? `${avgUtil}%` : '—', l: 'Avg Utilization', color: 'var(--occupied)' },
+    { n: topSpace ? topSpace[0] : '—', l: `Busiest (${topSpace ? topSpace[1] + '%' : '—'})`, color: '#d29922' },
+    { n: botSpace ? botSpace[0] : '—', l: `Quietest (${botSpace ? botSpace[1] + '%' : '—'})`, color: 'var(--empty)' },
+  ];
+
+  document.getElementById('summary-row').innerHTML = cards.map(c => `
+    <div class="sum-card">
+      <div class="sum-n" style="color:${c.color}">${c.n}</div>
+      <div class="sum-l">${c.l}</div>
+    </div>`).join('');
+}
+
+// ── Utilization bar chart ─────────────────────────────────────────────
+function renderUtilChart(utils) {
+  const labels = Object.keys(utils);
+  const values = Object.values(utils);
+  const colors = values.map(v => utilColor(v));
+  new Chart(document.getElementById('util-chart').getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ label: 'Utilization %', data: values, backgroundColor: colors, borderRadius: 4 }],
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      indexAxis: 'y',
+      scales: {
+        ...CHART_DEFAULTS.scales,
+        x: { ...CHART_DEFAULTS.scales.x, min: 0, max: 100 },
+      },
+    },
+  });
+}
+
+// ── Occupancy over time chart ─────────────────────────────────────────
+function renderTimeChart(chart) {
+  new Chart(document.getElementById('time-chart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: chart.map(d => d.time),
+      datasets: [{
+        label: 'Occupied',
+        data: chart.map(d => d.occupied),
+        borderColor: '#f85149',
+        backgroundColor: 'rgba(248,81,73,.1)',
+        fill: true, tension: .4, pointRadius: 0, borderWidth: 2,
+      }],
+    },
+    options: CHART_DEFAULTS,
+  });
+}
+
+// ── Hourly heatmap ────────────────────────────────────────────────────
+function renderHeatmap(hourly) {
+  if (!hourly.length) {
+    document.getElementById('heatmap-wrap').innerHTML = '<div class="loading">No data yet — snapshots accumulate over time</div>';
+    return;
+  }
+  const max = Math.max(...hourly.map(h => h.avg_occupied), 1);
+  const hours = ['00','01','02','03','04','05','06','07','08','09','10','11','12','13','14','15','16','17','18','19','20','21','22','23'];
+
+  const cells = hourly.map(h => {
+    const intensity = h.avg_occupied / max;
+    const r = Math.round(intensity * 248);
+    const g = Math.round(intensity * 30 + (1 - intensity) * 185);
+    const b = Math.round(intensity * 73);
+    const bg = `rgb(${r},${g},${b})`;
+    return `<div class="hm-cell" style="background:${bg};opacity:${0.15 + intensity * 0.85}" title="Hour ${h.hour}: avg ${h.avg_occupied} occupied"></div>`;
+  });
+
+  const labels = hours.map(h => `<div class="hm-label">${h}</div>`);
+
+  document.getElementById('heatmap-wrap').innerHTML = `
+    <div style="margin-bottom:2px">
+      <div class="hm-row">${cells.join('')}</div>
+      <div class="hm-row">${labels.join('')}</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11px;color:var(--muted)">
+      <span>Low</span>
+      <div style="background:linear-gradient(90deg,rgba(63,185,80,.2),#f85149);height:8px;width:120px;border-radius:4px"></div>
+      <span>High</span>
+    </div>`;
+}
+
+// ── Utilization table ─────────────────────────────────────────────────
+function renderUtilTable(utils, avgDur, eventCount) {
+  const rows = Object.entries(utils).sort((a,b)=>b[1]-a[1]);
+  if (!rows.length) {
+    document.getElementById('util-table-wrap').innerHTML = '<div class="loading">No data yet</div>';
+    return;
+  }
+  const html = `<table class="util-table">
+    <thead><tr><th>Space</th><th>Utilization</th><th>Rate</th><th>Avg Duration</th><th>Events</th></tr></thead>
+    <tbody>${rows.map(([id, pct]) => `
+      <tr>
+        <td style="font-weight:700">${id}</td>
+        <td>
+          <div class="util-bar-wrap">
+            <div class="util-bar" style="width:${pct}%;background:${utilColor(pct)}"></div>
+          </div>
+        </td>
+        <td style="color:${utilColor(pct)};font-weight:600">${pct}%</td>
+        <td style="color:var(--muted)">${avgDur[id] || '—'}</td>
+        <td style="color:var(--muted)">${eventCount[id] || 0}</td>
+      </tr>`).join('')}
+    </tbody></table>`;
+  document.getElementById('util-table-wrap').innerHTML = html;
+}
+
+// ── Event log ─────────────────────────────────────────────────────────
+function renderEvents(events) {
+  document.getElementById('ev-count').textContent = `${events.length} events`;
+  document.getElementById('ev-body').innerHTML = events.map(ev => `
+    <tr>
+      <td style="color:var(--muted);white-space:nowrap">${ev.timestamp}</td>
+      <td style="font-weight:700">${ev.space_id}</td>
+      <td><span class="b ${bClass(ev.prev_status)}">${ev.prev_status}</span></td>
+      <td><span class="b ${bClass(ev.new_status)}">${ev.new_status}</span></td>
+      <td style="color:var(--muted)">${ev.duration}</td>
+      <td style="color:var(--muted)">${ev.confidence}%</td>
+    </tr>`).join('');
+}
+
+loadAll();
+// Auto-refresh every 30 s
+setInterval(loadAll, 30000);
+</script>
+</body>
+</html>

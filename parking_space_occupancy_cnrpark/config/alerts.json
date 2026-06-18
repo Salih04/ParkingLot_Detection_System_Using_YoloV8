@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "lot_full_pct": 90.0,
+  "overstay_hours": 2.0,
+  "cooldown_seconds": 300,
+  "webhooks": {
+    "lot_full": "",
+    "lot_empty": "",
+    "overstay": "",
+    "any_alert": ""
+  }
+}

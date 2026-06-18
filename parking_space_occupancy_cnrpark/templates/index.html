@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ParkMon">
+<link rel="manifest" href="/manifest.json">
+<title>Parking Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#21262d;--border:#30363d;
+  --text:#e6edf3;--muted:#8b949e;
+  --empty:#3fb950;--occupied:#f85149;--unknown:#6e7681;--pending:#d29922;
+  --reserved:#58a6ff;--accent:#58a6ff;
+}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.5;min-height:100vh}
+
+/* ── Header ── */
+header{
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:10px 20px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:100
+}
+.logo{font-size:18px;font-weight:700;color:var(--text)}.logo span{color:var(--accent)}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--empty);flex-shrink:0;animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.85)}}
+.header-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tag{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:2px 9px;font-size:11px;color:var(--muted)}
+.nav-link{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:11px;color:var(--muted);text-decoration:none;transition:color .2s,border-color .2s}.nav-link:hover{color:var(--text);border-color:var(--accent)}
+#conn-badge{font-size:11px;padding:2px 9px;border-radius:12px;font-weight:600;transition:all .3s}
+#conn-badge.live{background:rgba(63,185,80,.15);color:var(--empty);border:1px solid rgba(63,185,80,.3)}
+#conn-badge.reconnecting{background:rgba(210,153,34,.15);color:var(--pending);border:1px solid rgba(210,153,34,.3)}
+#conn-badge.connecting{background:rgba(88,166,255,.1);color:var(--accent);border:1px solid rgba(88,166,255,.2)}
+
+/* ── Layout ── */
+.page{display:grid;grid-template-columns:1fr 320px;grid-template-rows:auto auto;gap:14px;padding:14px;max-width:1440px;margin:0 auto}
+
+/* ── Card ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.card-head{padding:9px 14px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;display:flex;align-items:center;gap:6px}
+.badge-sm{background:var(--surface2);color:var(--muted);padding:1px 6px;border-radius:10px;font-size:10px}
+.card-body{padding:13px}
+
+/* ── Video ── */
+.video-card{grid-row:1/2;grid-column:1/2}
+.video-wrap{background:#000;position:relative;line-height:0}
+.video-wrap img{width:100%;display:block;max-height:540px;object-fit:contain}
+.vid-overlay{position:absolute;bottom:8px;left:8px;display:flex;gap:6px;pointer-events:none}
+.vid-tag{background:rgba(0,0,0,.65);backdrop-filter:blur(4px);color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:500}
+
+/* ── Sidebar ── */
+.sidebar{grid-row:1/3;grid-column:2/3;display:flex;flex-direction:column;gap:12px}
+
+/* ── Stats ── */
+.stats-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--surface2);border-radius:8px;padding:12px 10px;text-align:center;position:relative;overflow:hidden}
+.stat::before{content:'';position:absolute;inset:0;opacity:.05;background:currentColor}
+.stat-n{font-size:30px;font-weight:800;line-height:1;letter-spacing:-1px}
+.stat-l{font-size:10px;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.5px;font-weight:500}
+.stat.s-occ{color:var(--occupied)}.stat.s-emp{color:var(--empty)}.stat.s-unk{color:var(--unknown)}.stat.s-tot{color:var(--accent)}
+
+/* ── Occupancy bar ── */
+.occ-track{background:var(--surface2);border-radius:6px;height:22px;overflow:hidden;position:relative}
+.occ-fill{height:100%;background:linear-gradient(90deg,var(--occupied),#c0392b);border-radius:6px;transition:width .6s cubic-bezier(.4,0,.2,1);display:flex;align-items:center;justify-content:flex-end;padding-right:6px;min-width:0}
+.occ-fill-label{font-size:11px;color:rgba(255,255,255,.9);font-weight:600;white-space:nowrap;opacity:0;transition:opacity .3s}
+.occ-fill-label.show{opacity:1}
+.occ-meta{display:flex;justify-content:space-between;margin-top:5px;font-size:11px;color:var(--muted)}
+
+/* ── Zone groups ── */
+.zone-head{font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin:8px 0 4px;padding-bottom:3px;border-bottom:1px solid var(--border)}
+.zone-head:first-child{margin-top:0}
+
+/* ── Space grid ── */
+.space-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:5px}
+.sp{border-radius:7px;padding:7px 5px;text-align:center;transition:background .3s,border-color .3s;cursor:default}
+.sp.occ{background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.35)}
+.sp.emp{background:rgba(63,185,80,.1);border:1px solid rgba(63,185,80,.3)}
+.sp.unk{background:rgba(110,118,129,.12);border:1px solid rgba(110,118,129,.3)}
+.sp.pnd{background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.35)}
+.sp.rsv{background:rgba(88,166,255,.1);border:1px solid rgba(88,166,255,.3)}
+.sp-id{font-size:12px;font-weight:700;margin-bottom:1px}
+.sp.occ .sp-id{color:var(--occupied)}.sp.emp .sp-id{color:var(--empty)}
+.sp.unk .sp-id{color:var(--unknown)}.sp.pnd .sp-id{color:var(--pending)}.sp.rsv .sp-id{color:var(--reserved)}
+.sp-st{font-size:9px;color:var(--muted);font-weight:500}
+.sp-dur{font-size:9px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sp-conf{font-size:9px;color:var(--muted)}
+@keyframes flash{0%{filter:brightness(2.5)}100%{filter:brightness(1)}}
+.sp.flash{animation:flash .5s ease-out}
+
+/* ── Bottom ── */
+.bottom{grid-column:1/2;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.chart-wrap{height:190px;position:relative}
+
+/* ── Event log ── */
+.events-wrap{max-height:230px;overflow-y:auto}
+.events-wrap::-webkit-scrollbar{width:4px}.events-wrap::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+table.ev{width:100%;border-collapse:collapse;font-size:11px}
+table.ev th{color:var(--muted);font-weight:500;text-align:left;padding:5px 10px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface)}
+table.ev td{padding:5px 10px;border-bottom:1px solid var(--surface2)}
+table.ev tr:last-child td{border-bottom:none}
+@keyframes rowIn{from{background:rgba(88,166,255,.15)}to{background:transparent}}
+.new-row{animation:rowIn .4s ease-out}
+.b{display:inline-block;padding:1px 6px;border-radius:10px;font-size:10px;font-weight:600}
+.b-occ{background:rgba(248,81,73,.2);color:#f85149}.b-emp{background:rgba(63,185,80,.15);color:#3fb950}.b-unk{background:rgba(110,118,129,.2);color:#8b949e}
+.arr{color:var(--muted)}
+
+/* ── Alert toasts ── */
+#toast-container{position:fixed;top:60px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:340px}
+.toast{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:12px;color:var(--text);box-shadow:0 4px 24px rgba(0,0,0,.5);animation:toastIn .3s ease-out;pointer-events:auto}
+.toast.t-lot_full{border-left:3px solid var(--occupied)}
+.toast.t-lot_empty{border-left:3px solid var(--empty)}
+.toast.t-overstay{border-left:3px solid var(--pending)}
+.toast-title{font-weight:700;margin-bottom:2px;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.toast.t-lot_full .toast-title{color:var(--occupied)}.toast.t-lot_empty .toast-title{color:var(--empty)}.toast.t-overstay .toast-title{color:var(--pending)}
+@keyframes toastIn{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:translateX(0)}}
+@keyframes toastOut{from{opacity:1}to{opacity:0;transform:translateX(20px)}}
+
+/* ── Camera tabs ── */
+.cam-tab{display:inline-flex;align-items:center;gap:5px;padding:8px 14px;font-size:12px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer;transition:color .15s,border-color .15s;white-space:nowrap;user-select:none}
+.cam-tab:hover{color:var(--text)}
+.cam-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.cam-dot{width:6px;height:6px;border-radius:50%;background:var(--muted);transition:background .2s}
+.cam-tab.active .cam-dot{background:var(--empty)}
+
+/* ── Prediction widget ── */
+.pred-widget{background:var(--surface2);border-radius:8px;padding:10px 12px;font-size:11px;display:flex;align-items:center;gap:10px;margin-top:6px}
+.pred-arrow{font-size:18px;flex-shrink:0}
+.pred-body{flex:1}
+.pred-label{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.pred-val{font-size:14px;font-weight:800;color:var(--text);margin-top:1px}
+.pred-sub{color:var(--muted);font-size:10px;margin-top:1px}
+
+/* ── Legend ── */
+.legend{display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:var(--muted)}
+.lg{display:flex;align-items:center;gap:4px}
+.lg-dot{width:8px;height:8px;border-radius:50%}
+
+@media(max-width:960px){
+  .page{grid-template-columns:1fr;grid-template-rows:auto}
+  .sidebar{grid-row:auto;grid-column:1}
+  .bottom{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<div id="toast-container"></div>
+
+<header>
+  <div class="pulse" id="pulse-dot"></div>
+  <div class="logo">Parking<span>Monitor</span></div>
+  <div class="header-right">
+    <span class="tag" id="fps-tag">0.0 FPS</span>
+    <span class="tag" id="src-tag">—</span>
+    <a href="/analytics" class="nav-link">Analytics →</a>
+    <a href="/editor" class="nav-link">Edit Spaces ✏️</a>
+    <span id="conn-badge" class="connecting">connecting</span>
+  </div>
+</header>
+
+<!-- Camera tabs (hidden when only 1 camera) -->
+<div id="cam-tabs" style="display:none;background:var(--surface);border-bottom:1px solid var(--border);padding:0 16px;gap:4px;overflow-x:auto;white-space:nowrap"></div>
+
+<div class="page">
+
+  <!-- Video feed -->
+  <div class="card video-card">
+    <div class="card-head">
+      Live Feed
+      <div class="legend" style="margin-left:auto">
+        <span class="lg"><span class="lg-dot" style="background:var(--empty)"></span>Empty</span>
+        <span class="lg"><span class="lg-dot" style="background:var(--occupied)"></span>Occupied</span>
+        <span class="lg"><span class="lg-dot" style="background:var(--pending)"></span>Pending</span>
+        <span class="lg"><span class="lg-dot" style="background:var(--reserved)"></span>Reserved</span>
+      </div>
+    </div>
+    <div class="video-wrap">
+      <img id="vid" src="/stream" alt="stream" onerror="this.style.opacity='.2'">
+      <div class="vid-overlay">
+        <span class="vid-tag" id="vid-fps">— FPS</span>
+        <span class="vid-tag" id="vid-ts">—</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+
+    <div class="card">
+      <div class="card-head">Status</div>
+      <div class="card-body">
+        <div class="stats-row">
+          <div class="stat s-tot"><div class="stat-n" id="s-total">0</div><div class="stat-l">Total</div></div>
+          <div class="stat s-occ"><div class="stat-n" id="s-occ">0</div><div class="stat-l">Occupied</div></div>
+          <div class="stat s-emp"><div class="stat-n" id="s-emp">0</div><div class="stat-l">Empty</div></div>
+          <div class="stat s-unk"><div class="stat-n" id="s-unk">0</div><div class="stat-l">Unknown</div></div>
+        </div>
+        <div style="margin-top:12px">
+          <div class="occ-track">
+            <div class="occ-fill" id="occ-fill" style="width:0%">
+              <span class="occ-fill-label" id="occ-pct-inner"></span>
+            </div>
+          </div>
+          <div class="occ-meta">
+            <span id="occ-ratio">0 / 0</span>
+            <span id="occ-pct-label" style="font-weight:600;color:var(--text)">0%</span>
+          </div>
+        </div>
+        <!-- Occupancy prediction (populated from /api/predictions) -->
+        <div id="pred-widget" class="pred-widget" style="display:none">
+          <span class="pred-arrow" id="pred-arrow">→</span>
+          <div class="pred-body">
+            <div class="pred-label">Next-hour forecast</div>
+            <div class="pred-val" id="pred-val">—</div>
+            <div class="pred-sub" id="pred-sub">Based on 7-day history</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="flex:1;min-height:0">
+      <div class="card-head">
+        Spaces <span class="badge-sm" id="space-count">0</span>
+      </div>
+      <div class="card-body" style="overflow-y:auto;max-height:400px" id="spaces-panel">
+        <div class="space-grid" id="space-grid"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Bottom -->
+  <div class="bottom">
+    <div class="card">
+      <div class="card-head">Occupancy — Last 60 s</div>
+      <div class="card-body"><div class="chart-wrap"><canvas id="chart"></canvas></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head">Event Log</div>
+      <div class="events-wrap">
+        <table class="ev">
+          <thead><tr><th>Time</th><th>Space</th><th>Transition</th><th>Duration</th><th>Conf</th></tr></thead>
+          <tbody id="ev-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Chart ─────────────────────────────────────────────────────────────
+const MAX_PTS = 60;
+const chartData = { labels: [], occ: [] };
+const oChart = new Chart(
+  document.getElementById('chart').getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: chartData.labels,
+    datasets: [{
+      data: chartData.occ,
+      borderColor: '#f85149',
+      backgroundColor: 'rgba(248,81,73,.12)',
+      fill: true, tension: .4, pointRadius: 0, borderWidth: 2,
+    }],
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: { duration: 250 },
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: { ticks: { color: '#8b949e', font: { size: 10 }, maxTicksLimit: 8 }, grid: { color: '#21262d' } },
+      y: { min: 0, ticks: { color: '#8b949e', font: { size: 10 }, stepSize: 1 }, grid: { color: '#21262d' } },
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: { backgroundColor:'#161b22', borderColor:'#30363d', borderWidth:1, titleColor:'#8b949e', bodyColor:'#e6edf3' },
+    },
+  },
+});
+
+function pushChart(label, occ) {
+  chartData.labels.push(label);
+  chartData.occ.push(occ);
+  if (chartData.labels.length > MAX_PTS) { chartData.labels.shift(); chartData.occ.shift(); }
+  oChart.update('none');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────
+function spClass(s, reserved) {
+  if (reserved) return 'rsv';
+  if (!s) return 'unk';
+  const l = s.toLowerCase();
+  if (l === 'occupied') return 'occ';
+  if (l === 'empty') return 'emp';
+  if (l.startsWith('>')) return 'pnd';
+  return 'unk';
+}
+function bClass(s) {
+  if (!s) return 'b-unk';
+  const l = s.toLowerCase();
+  return l === 'occupied' ? 'b-occ' : l === 'empty' ? 'b-emp' : 'b-unk';
+}
+
+// Extract zone letter from space ID (A01 → "A", B05 → "B")
+function zoneOf(id) { return id.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || '—'; }
+
+// ── Space grid with zone grouping ─────────────────────────────────────
+const spaceEls = {};
+let lastZones = {};
+
+function updateSpaceGrid(spaces) {
+  document.getElementById('space-count').textContent = spaces.length;
+  const panel = document.getElementById('spaces-panel');
+
+  // Group by zone
+  const zones = {};
+  for (const sp of spaces) {
+    const z = zoneOf(sp.id);
+    if (!zones[z]) zones[z] = [];
+    zones[z].push(sp);
+  }
+
+  // If zone structure changed, rebuild DOM
+  const zoneKeys = Object.keys(zones).sort();
+  if (JSON.stringify(zoneKeys) !== JSON.stringify(Object.keys(lastZones).sort())) {
+    panel.innerHTML = '';
+    spaceEls.__zones = {};
+    for (const z of zoneKeys) {
+      if (zoneKeys.length > 1) {
+        const head = document.createElement('div');
+        head.className = 'zone-head';
+        head.textContent = `Zone ${z}`;
+        panel.appendChild(head);
+      }
+      const grid = document.createElement('div');
+      grid.className = 'space-grid';
+      grid.id = `zone-grid-${z}`;
+      panel.appendChild(grid);
+    }
+    lastZones = zones;
+  }
+
+  for (const [z, sps] of Object.entries(zones)) {
+    const grid = document.getElementById(`zone-grid-${z}`);
+    if (!grid) continue;
+    for (const sp of sps) {
+      const cls = spClass(sp.status, sp.reserved);
+      let el = spaceEls[sp.id];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'sp';
+        el.innerHTML = `<div class="sp-id">${sp.id}</div><div class="sp-st"></div><div class="sp-dur"></div><div class="sp-conf"></div>`;
+        grid.appendChild(el);
+        spaceEls[sp.id] = el;
+      }
+      el.className = `sp ${cls}`;
+      el.querySelector('.sp-st').textContent = sp.reserved ? 'RESERVED' : (sp.status || 'UNK');
+      el.querySelector('.sp-dur').textContent = sp.duration || '--';
+      el.querySelector('.sp-conf').textContent = sp.confidence ? sp.confidence + '%' : '';
+    }
+  }
+}
+
+function flashSpace(id) {
+  const el = spaceEls[id];
+  if (!el) return;
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+// ── Event log ─────────────────────────────────────────────────────────
+const loggedIds = new Set();
+function appendEvents(events) {
+  if (!events?.length) return;
+  const tbody = document.getElementById('ev-body');
+  for (const ev of events) {
+    const key = `${ev.timestamp}-${ev.space_id}`;
+    if (loggedIds.has(key)) continue;
+    loggedIds.add(key);
+    const tr = document.createElement('tr');
+    tr.className = 'new-row';
+    tr.innerHTML = `
+      <td style="color:var(--muted);white-space:nowrap">${ev.timestamp.split(' ')[1]}</td>
+      <td style="font-weight:700">${ev.space_id}</td>
+      <td><span class="b ${bClass(ev.prev_status)}">${ev.prev_status}</span><span class="arr"> → </span><span class="b ${bClass(ev.new_status)}">${ev.new_status}</span></td>
+      <td style="color:var(--muted)">${ev.duration}</td>
+      <td style="color:var(--muted)">${ev.confidence}%</td>`;
+    tbody.insertBefore(tr, tbody.firstChild);
+    flashSpace(ev.space_id);
+    while (tbody.children.length > 25) tbody.removeChild(tbody.lastChild);
+    if (loggedIds.size > 300) { const arr = [...loggedIds]; loggedIds.clear(); arr.slice(-150).forEach(x => loggedIds.add(x)); }
+  }
+}
+
+// ── Alert toasts ──────────────────────────────────────────────────────
+const TOAST_LABELS = { lot_full: '🔴 Lot Full', lot_empty: '🟢 Lot Empty', overstay: '⚠️ Overstay' };
+function showToast(alert) {
+  const container = document.getElementById('toast-container');
+  const div = document.createElement('div');
+  div.className = `toast t-${alert.type}`;
+  div.innerHTML = `<div class="toast-title">${TOAST_LABELS[alert.type] || alert.type}</div><div>${alert.message}</div>`;
+  container.appendChild(div);
+  setTimeout(() => {
+    div.style.animation = 'toastOut .3s ease-in forwards';
+    setTimeout(() => div.remove(), 300);
+  }, 6000);
+}
+
+// ── State update ──────────────────────────────────────────────────────
+function applyUpdate(d) {
+  document.getElementById('s-total').textContent = d.total;
+  document.getElementById('s-occ').textContent   = d.occupied;
+  document.getElementById('s-emp').textContent   = d.empty;
+  document.getElementById('s-unk').textContent   = d.unknown;
+  const fps = (d.fps || 0).toFixed(1);
+  document.getElementById('fps-tag').textContent = fps + ' FPS';
+  document.getElementById('vid-fps').textContent = fps + ' FPS';
+  document.getElementById('vid-ts').textContent  = new Date().toLocaleTimeString();
+  if (d.source_type) document.getElementById('src-tag').textContent = d.source_type;
+
+  const pct = d.total > 0 ? Math.round(d.occupied / d.total * 100) : 0;
+  const fill = document.getElementById('occ-fill');
+  fill.style.width = pct + '%';
+  const inner = document.getElementById('occ-pct-inner');
+  inner.textContent = pct + '%'; inner.classList.toggle('show', pct >= 20);
+  document.getElementById('occ-ratio').textContent = `${d.occupied} / ${d.total}`;
+  document.getElementById('occ-pct-label').textContent = pct + '%';
+
+  pushChart(new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'}), d.occupied);
+
+  if (d.spaces) updateSpaceGrid(d.spaces);
+  if (d.events) appendEvents(d.events);
+  if (d.alerts) d.alerts.forEach(showToast);
+}
+
+// ── Multi-camera state ────────────────────────────────────────────────
+let activeCamId = null;
+const camStates = {};   // camId → last data snapshot
+
+function initCameraTabs(cameras) {
+  const tabBar = document.getElementById('cam-tabs');
+  if (cameras.length <= 1) { tabBar.style.display = 'none'; return; }
+  tabBar.style.display = 'flex';
+  tabBar.innerHTML = '';
+  cameras.forEach(cam => {
+    const tab = document.createElement('div');
+    tab.className = 'cam-tab' + (cam.id === activeCamId ? ' active' : '');
+    tab.dataset.camId = cam.id;
+    tab.innerHTML = `<span class="cam-dot"></span>${cam.name}`;
+    tab.addEventListener('click', () => switchCam(cam.id));
+    tabBar.appendChild(tab);
+  });
+  if (!activeCamId && cameras.length > 0) switchCam(cameras[0].id);
+}
+
+function switchCam(camId) {
+  activeCamId = camId;
+  // Switch MJPEG stream URL
+  const vid = document.getElementById('vid');
+  vid.src = `/stream/${camId}?t=${Date.now()}`;
+  // Apply last known state
+  if (camStates[camId]) applyUpdate(camStates[camId]);
+  // Update tab highlight
+  document.querySelectorAll('.cam-tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.camId === camId);
+  });
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────
+let ws, retryTimer;
+function setConn(state) {
+  const el = document.getElementById('conn-badge');
+  const dot = document.getElementById('pulse-dot');
+  el.textContent = state; el.className = state;
+  dot.style.background = state === 'live' ? 'var(--empty)' : state === 'reconnecting' ? 'var(--pending)' : 'var(--accent)';
+}
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  setConn('connecting');
+  ws.onopen = () => setConn('live');
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'cameras') {
+      initCameraTabs(msg.data);
+    } else if (msg.type === 'status') {
+      const camId = msg.camera_id || 'default';
+      camStates[camId] = msg.data;
+      // Apply update if this is the active camera (or single-cam mode)
+      if (!activeCamId || camId === activeCamId) applyUpdate(msg.data);
+    } else if (msg.type === 'alert') {
+      showToast(msg.data);
+    }
+  };
+  ws.onclose = () => { setConn('reconnecting'); clearTimeout(retryTimer); retryTimer = setTimeout(connect, 2500); };
+  ws.onerror = () => ws.close();
+}
+connect();
+
+// ── Predictions (poll /api/predictions every 60s) ─────────────────────
+async function loadPredictions() {
+  try {
+    const d = await fetch('/api/predictions').then(r => r.json());
+    if (d.error) return;
+    const widget = document.getElementById('pred-widget');
+    const val = document.getElementById('pred-val');
+    const sub = document.getElementById('pred-sub');
+    const arrow = document.getElementById('pred-arrow');
+    widget.style.display = 'flex';
+    const hr = d.next_hour;
+    const ampm = hr < 12 ? 'AM' : 'PM';
+    const h12 = hr % 12 || 12;
+    val.textContent = `${d.next_pct}% full at ${h12}:00 ${ampm}`;
+    val.style.color = d.next_pct > 80 ? 'var(--occupied)' : d.next_pct > 50 ? 'var(--pending)' : 'var(--empty)';
+    arrow.textContent = d.trend === 'rising' ? '📈' : d.trend === 'falling' ? '📉' : '➡️';
+    sub.textContent = `Trend: ${d.trend} · 7-day avg`;
+  } catch (e) { /* DB not enabled */ }
+}
+loadPredictions();
+setInterval(loadPredictions, 60000);
+
+// MJPEG stall watchdog
+const vid = document.getElementById('vid');
+let lastW = 0;
+setInterval(() => {
+  if (vid.naturalWidth !== lastW) { lastW = vid.naturalWidth; return; }
+  if (!lastW) vid.src = '/stream?' + Date.now();
+}, 8000);
+
+// PWA install prompt
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
+</script>
+</body>
+</html>
