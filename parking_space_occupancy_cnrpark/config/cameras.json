@@ -1,10 +1,24 @@
 {
   "cameras": [
     {
-      "id": "cam1",
-      "name": "North Lot",
-      "source": "car-parking-detection/parking_crop.mp4",
-      "spaces": "config/parking_spaces.json",
+      "id": "park1",
+      "name": "Park 1",
+      "source": "car-parking-detection/park1.mp4",
+      "spaces": "config/auto_spaces/park1_spaces.json",
+      "loop": true
+    },
+    {
+      "id": "park3",
+      "name": "Park 3",
+      "source": "car-parking-detection/park3.mp4",
+      "spaces": "config/auto_spaces/park3_spaces.json",
+      "loop": true
+    },
+    {
+      "id": "park4",
+      "name": "Park 4",
+      "source": "car-parking-detection/park4.mp4",
+      "spaces": "config/auto_spaces/park4_spaces.json",
       "loop": true
     }
   ]
