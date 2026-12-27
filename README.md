@@ -28,7 +28,7 @@ flowchart TD
     C --> M["YOLO classifier"]
     M --> D["Stability<br/>debounce"]
     D --> O["OpenCV<br/>overlay"]
-    D --> W["FastAPI dashboard:<br/>WebSocket, MJPEG,<br/>SQLite"]
+    D --> W["FastAPI<br/>dashboard,<br/>WebSocket,<br/>MJPEG, SQLite"]
 ```
 
 CNRPark+EXT contains pre-cropped parking-space images rather than full-frame bounding-box annotations. The repository therefore trains a crop classifier; a live camera still requires polygons configured for that camera angle.
